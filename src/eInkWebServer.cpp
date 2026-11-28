@@ -80,15 +80,13 @@ GxEPD2_4C<GxEPD2_154c_GDEM0154F51H, GxEPD2_154c_GDEM0154F51H::HEIGHT> display(Gx
 
 #define switchPin 21
 
-#define rotatePin 6
+#define refreshPin 6
 
-const char* PARAM_INPUT_2 = "input2";
+String message1 = "Booting...";
+String message1Old = message1;
 
-String inputMessage = "Booting...";
-String inputMessageOld = inputMessage;
-
-String altMessage = "If you can read this, something has gone wrong. Please tell me, so I can fix it.";
-String altMessageOld = altMessage;
+String message2 = "If you can read this, something has gone wrong. Please tell me, so I can fix it.";
+String message2Old = message2;
 
 int settingUp = 1;
 
@@ -96,7 +94,7 @@ int rotation = 2;
 
 int sleepiness = 1;
 
-String displaytext = inputMessage;
+String displaytext = message1;
 
 
 String indexOrig = "An error has occured. Plese fix it.";
@@ -107,7 +105,8 @@ String ssid = "Ultracooldood Lanyard Card";
 String password = "12345678";
 String mdnsName = "lanyard";
 
-const char* PARAM_INPUT_1 = "input1";
+const char* input1 = "input1";
+const char* input2 = "input2";
 const char* PARAM_INPUT_C = "inputC";
 const char* PARAM_INPUT_S = "inputS";
 const char* apSSID = "apSSID";
@@ -139,14 +138,42 @@ void helloWorld() {
   display.hibernate(); 
 }
 
+int getTotalMessages() {
+  int totalMessages = 0;
+  while (true) {
+    String checkMessage = "message" + String(totalMessages + 1);
+    if (LittleFS.exists("/" + checkMessage + ".txt")) {
+      totalMessages++;
+    } else {
+      break;
+    }
+  }
+  return totalMessages;
+}
+
 void changeMessage() {
-  if (displaytext == inputMessage) {
-    displaytext = altMessage;
-    helloWorld();
+  int totalMessages = getTotalMessages();
+  if (totalMessages == 0) {
+    displaytext = "You broke something, and now there aren't any messages to display. You might want to get that checked out.";
   } else {
-    displaytext = inputMessage;
+    int lastMessage = lanyardPrefs.getInt("lastMessage", 0);
+    int nextMessage = (lastMessage + 1) % totalMessages;
+    String nextMessageFile = "/message" + String(nextMessage + 1) + ".txt";
+    displaytext = readFile(LittleFS, nextMessageFile.c_str());
+    lanyardPrefs.putInt("lastMessage", nextMessage);
     helloWorld();
   }
+}
+
+void updateIndex() {
+  indexOrig.replace("You haven't implemented the code for your other message to display correctly. Maybe fix it?", message2);
+  indexOrig.replace("If the text box above works but this didn't, I'm slightly concerned.", message2Old);
+  indexOrig.replace("It doesn't work. Try fixing it.", message1);
+  indexOrig.replace("This should be displaying the previous message. If it isn't, it needs to be fixed", message1Old);
+  indexOrig.replace("ULC", lanyardPrefs.getString("apssid"));
+  indexOrig.replace("appwd", lanyardPrefs.getString("appwd"));  
+  writeFile(LittleFS, "/index.html", indexOrig.c_str());
+  indexOrig = readFile(LittleFS, "/indexOrig.html");
 }
 
 void setup() {
@@ -202,21 +229,20 @@ void setup() {
 
   indexOrig = readFile(LittleFS, "/indexOrig.html");
 
-  indexOrig.replace("It doesn't work. Try fixing it.", readFile(LittleFS, "/timetable.txt"));
-  indexOrig.replace("This should be displaying the previous message. If it isn't, it needs to be fixed", readFile(LittleFS, "/message1.txt"));
-  indexOrig.replace("You haven't implemented the code for your other message to display correctly. Maybe fix it?", readFile(LittleFS, "/altMessage.txt"));
-  indexOrig.replace("If the text box above works but this didn't, I'm slightly concerned.", readFile(LittleFS, "/altMessageOld.txt"));
+  indexOrig.replace("It doesn't work. Try fixing it.", readFile(LittleFS, "/message1.txt"));
+  indexOrig.replace("This should be displaying the previous message. If it isn't, it needs to be fixed", readFile(LittleFS, "/message1Old.txt"));
+  indexOrig.replace("You haven't implemented the code for your other message to display correctly. Maybe fix it?", readFile(LittleFS, "/message2.txt"));
+  indexOrig.replace("If the text box above works but this didn't, I'm slightly concerned.", readFile(LittleFS, "/message2Old.txt"));
   indexOrig.replace("ULC", lanyardPrefs.getString("apssid"));
   indexOrig.replace("appwd", lanyardPrefs.getString("appwd"));
   writeFile(LittleFS, "/index.html", indexOrig.c_str());
   indexOrig = readFile(LittleFS, "/indexOrig.html");
 
+  message2 = readFile(LittleFS, "/message2.txt");
+  message2Old = message2;
 
-  altMessage = readFile(LittleFS, "/altMessage.txt");
-  altMessageOld = altMessage;
-
-  inputMessage = readFile(LittleFS, "/timetable.txt");
-  inputMessageOld = inputMessage;
+  message1 = readFile(LittleFS, "/message1.txt");
+  message1Old = message1;
 
   // Start Wi-Fi
   WiFi.softAP(ssid, password);
@@ -254,47 +280,20 @@ void setup() {
 
   server.on("/get", HTTP_GET, [](AsyncWebServerRequest* request) {
     String inputParam;
-    if (request->hasParam(PARAM_INPUT_1)) {
-      // GET input1 value on <ESP_IP>/get?input1=<inputMessage>
-      inputMessage = request->getParam(PARAM_INPUT_1)->value();
-      inputParam = PARAM_INPUT_1;
-      Serial.println(inputMessage);
+    if (request->hasParam(input1)) {
+      // GET input1 value on <ESP_IP>/get?input1=<message1>
+      message1 = request->getParam(input1)->value();
+      inputParam = input1;
+      Serial.println(message1);
       request->redirect("/");
-      /*indexOrig.replace("You haven't implemented the code for your other message to display correctly. Maybe fix it?", altMessage);
-      indexOrig.replace("If the text box above works but this didn't, I'm slightly concerned.", altMessageOld);
-      indexOrig.replace("It doesn't work. Try fixing it.", inputMessage);
-      indexOrig.replace("This should be displaying the previous message. If it isn't, it needs to be fixed", inputMessageOld);
-      writeFile(LittleFS, "/index.html", indexOrig.c_str());
-      indexOrig = readFile(LittleFS, "/indexOrig.html");
-      writeFile(LittleFS, "/altMessage.txt", altMessage.c_str());
-      writeFile(LittleFS, "/altMessageOld.txt", altMessageOld.c_str());
-      if (settingUp == 0){
-        displaytext = altMessage;
-        //helloWorld();
-        altMessageOld = altMessage;
-        writeFile(LittleFS, "/lastMessage.txt", "1");
-      }*/
+
     }
-    if (request->hasParam(PARAM_INPUT_2)) {
-      // GET input1 value on <ESP_IP>/get?input1=<inputMessage>
-      altMessage = request->getParam(PARAM_INPUT_2)->value();
-      inputParam = PARAM_INPUT_2;
-      Serial.println(altMessage);
+    if (request->hasParam(input2)) {
+      // GET input1 value on <ESP_IP>/get?input1=<message1>
+      message2 = request->getParam(input2)->value();
+      inputParam = input2;
+      Serial.println(message2);
       request->redirect("/");
-      /*indexOrig.replace("It doesn't work. Try fixing it.", inputMessage);
-      indexOrig.replace("This should be displaying the previous message. If it isn't, it needs to be fixed", inputMessageOld);
-      indexOrig.replace("You haven't implemented the code for your other message to display correctly. Maybe fix it?", altMessage);
-      indexOrig.replace("If the text box above works but this didn't, I'm slightly concerned.", altMessageOld);
-      writeFile(LittleFS, "/index.html", indexOrig.c_str());
-      indexOrig = readFile(LittleFS, "/indexOrig.html");
-      writeFile(LittleFS, "/timetable.txt", inputMessage.c_str());
-      writeFile(LittleFS, "/message1.txt", inputMessageOld.c_str());
-      if (settingUp == 0){
-        displaytext = inputMessage;
-        //helloWorld();
-        inputMessageOld = inputMessage;
-        writeFile(LittleFS, "/lastMessage.txt", "0");
-      }*/
     }
     if (request->hasParam(PARAM_INPUT_C)) {
       changeMessage();
@@ -329,9 +328,9 @@ void setup() {
   server.begin();
 
   if (lanyardPrefs.getInt("lastMessage") == 0) {
-    displaytext = readFile(LittleFS, "/timetable.txt");
+    displaytext = readFile(LittleFS, "/message1.txt");
   } else if (lanyardPrefs.getInt("lastMessage") == 1) {
-    displaytext = readFile(LittleFS, "/altMessage.txt");
+    displaytext = readFile(LittleFS, "/message2.txt");
   }
 
   //helloWorld();
@@ -347,52 +346,36 @@ void loop() {
 
   if (settingUp == 0) {
     delay(10);
-    if (altMessage != altMessageOld) {
-      indexOrig.replace("You haven't implemented the code for your other message to display correctly. Maybe fix it?", altMessage);
-      indexOrig.replace("If the text box above works but this didn't, I'm slightly concerned.", altMessageOld);
-      indexOrig.replace("It doesn't work. Try fixing it.", inputMessage);
-      indexOrig.replace("This should be displaying the previous message. If it isn't, it needs to be fixed", inputMessageOld);
-      indexOrig.replace("ULC", lanyardPrefs.getString("apssid"));
-      indexOrig.replace("appwd", lanyardPrefs.getString("appwd"));  
-      writeFile(LittleFS, "/index.html", indexOrig.c_str());
-      indexOrig = readFile(LittleFS, "/indexOrig.html");
-      writeFile(LittleFS, "/altMessage.txt", altMessage.c_str());
-      writeFile(LittleFS, "/altMessageOld.txt", altMessageOld.c_str());
+
+    if (message2 != message2Old) {
+      updateIndex();
+      writeFile(LittleFS, "/message2.txt", message2.c_str());
+      writeFile(LittleFS, "/message2Old.txt", message2Old.c_str());
       if (settingUp == 0) {
-        displaytext = altMessage;
-        altMessageOld = altMessage;
+        displaytext = message2;
+        message2Old = message2;
         lanyardPrefs.putInt("lastMessage", 1);
       }
       helloWorld();
-    } else if (inputMessage != inputMessageOld) {
-      indexOrig.replace("It doesn't work. Try fixing it.", inputMessage);
-      indexOrig.replace("This should be displaying the previous message. If it isn't, it needs to be fixed", inputMessageOld);
-      indexOrig.replace("You haven't implemented the code for your other message to display correctly. Maybe fix it?", altMessage);
-      indexOrig.replace("If the text box above works but this didn't, I'm slightly concerned.", altMessageOld);
-      indexOrig.replace("ULC", lanyardPrefs.getString("apssid"));
-      indexOrig.replace("appwd", lanyardPrefs.getString("appwd")); 
-      writeFile(LittleFS, "/index.html", indexOrig.c_str());
-      indexOrig = readFile(LittleFS, "/indexOrig.html");
-      writeFile(LittleFS, "/timetable.txt", inputMessage.c_str());
-      writeFile(LittleFS, "/message1.txt", inputMessageOld.c_str());
+    } else if (message1 != message1Old) {
+      updateIndex();
+      writeFile(LittleFS, "/message1.txt", message1.c_str());
+      writeFile(LittleFS, "/message1Old.txt", message1Old.c_str());
       if (settingUp == 0) {
-        displaytext = inputMessage;
-        inputMessageOld = inputMessage;
+        displaytext = message1;
+        message1Old = message1;
         lanyardPrefs.putInt("lastMessage", 0);
       }
       helloWorld();
     }
+
     if (digitalRead(switchPin) == LOW) {
       changeMessage();
-      // esp_light_sleep_start();
     }
-    if (digitalRead(rotatePin) == LOW) {
-      /* rotation += 1;
-      if (rotation > 4) {
-        rotation = 1;
-      }   */   
+    
+    if (digitalRead(refreshPin) == LOW) {
+
       helloWorld();
-      //sleepiness = 0;
     }
   }
 }

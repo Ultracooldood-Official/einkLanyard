@@ -1,12 +1,7 @@
-[W1 ][P1 ][P2 ][P3 ][P4 ][P5  ]
-[MON][BIO][PE ][PHO][MAT][BIO ]
-[TUE][PHO][ENG][PHY][SPA][MAT ]
-[WED][CHE][HIS][ENGLISH ][MAT ] 
-[THU][N13][LA7][MAT][HIS][SPA ]
-[FRI][BIO][ENG][PHY][HIS][PHY ]
-[W2 ][P1 ][P2 ][P3 ][P4 ][P5  ]
-[MON][ENG][MAT][CHE][PHO][PE  ]
-[TUE][SPA][MAT][ENG][BIO][PHO ]
-[WED][SPA][ENG][CHE][HIS][MAT ]
-[THU][CHE][MAT][HIS][SPA][ENG ]
-[FRI][CHE][PHO][PHY][N13][PHY ]
+To change text:
+1. Connect to WiFi
+SSID: Ultracooldood Lanyard Card
+Pasword: 12345678
+2. Visit lanyard.local using
+   browser of choice
+3. Enter text and hit send!
