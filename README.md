@@ -13,4 +13,4 @@ Wiring:
 | 5V | VCC |
 | GND | GND |
 
-A push-to-make button can be added between `GPIO6` and `GND` to reload the current message, and between `GPIO21` and `GND` to swap between messages
+A push-to-make button can be added between `GPIO6` and `GND` to reload the current message, and between `GPIO21` and `GND` to cycle to the next message, or back to the start once the end has been reached.
