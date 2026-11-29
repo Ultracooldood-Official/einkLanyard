@@ -33,22 +33,27 @@
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
 #include <AsyncTCP.h>
+#include <cstring>
 #include <FS.h>
 #include <LittleFS.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <atomic>
 
-void writeFile(fs::FS& fs, const char* path, const char* message) {
+bool writeFile(fs::FS& fs, const char* path, const char* message) {
   Serial.printf("Writing file: %s\r\n", path);
   File file = fs.open(path, "w");
   if (!file) {
     Serial.println("- failed to open file for writing");
-    return;
+    return false;
   }
-  if (file.print(message)) {
+  const size_t expectedLength = std::strlen(message);
+  if (file.print(message) == expectedLength) {
     Serial.println("- file written");
+    return true;
   } else {
     Serial.println("- write failed");
+    return false;
   }
 }
 
@@ -82,19 +87,13 @@ GxEPD2_4C<GxEPD2_154c_GDEM0154F51H, GxEPD2_154c_GDEM0154F51H::HEIGHT> display(Gx
 
 #define refreshPin 6
 
-String message1 = "Booting...";
-String message1Old = message1;
-
-String message2 = "If you can read this, something has gone wrong. Please tell me, so I can fix it.";
-String message2Old = message2;
-
 int settingUp = 1;
 
 int rotation = 2;
 
 int sleepiness = 1;
 
-String displaytext = message1;
+String displaytext;
 
 
 String indexOrig = "An error has occured. Plese fix it.";
@@ -105,8 +104,6 @@ String ssid = "Ultracooldood Lanyard Card";
 String password = "12345678";
 String mdnsName = "lanyard";
 
-const char* input1 = "input1";
-const char* input2 = "input2";
 const char* PARAM_INPUT_C = "inputC";
 const char* PARAM_INPUT_S = "inputS";
 const char* apSSID = "apSSID";
@@ -115,6 +112,7 @@ const char* appwd = "apPassword";
 AsyncWebServer server(80);
 
 Preferences lanyardPrefs;
+std::atomic<bool> displayUpdatePending(false);
 
 
 void helloWorld() {
@@ -151,6 +149,42 @@ int getTotalMessages() {
   return totalMessages;
 }
 
+String messageFilePath(uint32_t messageIndex, bool previous = false) {
+  return "/message" + String(messageIndex) + (previous ? "Old" : "") + ".txt";
+}
+
+uint32_t getMaxMessages() {
+  uint32_t storageLimit = LittleFS.totalBytes() / 1024;
+  uint32_t existingMessages = getTotalMessages();
+  return storageLimit > existingMessages ? storageLimit : existingMessages;
+}
+
+String jsonEscape(const String& value) {
+  String escaped;
+  for (size_t i = 0; i < value.length(); i++) {
+    const unsigned char character = static_cast<unsigned char>(value[i]);
+    switch (character) {
+      case '"': escaped += "\\\""; break;
+      case '\\': escaped += "\\\\"; break;
+      case '\b': escaped += "\\b"; break;
+      case '\f': escaped += "\\f"; break;
+      case '\n': escaped += "\\n"; break;
+      case '\r': escaped += "\\r"; break;
+      case '\t': escaped += "\\t"; break;
+      default:
+        if (character < 0x20) {
+          const char hex[] = "0123456789abcdef";
+          escaped += "\\u00";
+          escaped += hex[character >> 4];
+          escaped += hex[character & 0x0f];
+        } else {
+          escaped += static_cast<char>(character);
+        }
+    }
+  }
+  return escaped;
+}
+
 void changeMessage() {
   int totalMessages = getTotalMessages();
   if (totalMessages == 0) {
@@ -158,22 +192,11 @@ void changeMessage() {
   } else {
     int lastMessage = lanyardPrefs.getInt("lastMessage", 0);
     int nextMessage = (lastMessage + 1) % totalMessages;
-    String nextMessageFile = "/message" + String(nextMessage + 1) + ".txt";
+    String nextMessageFile = messageFilePath(nextMessage + 1);
     displaytext = readFile(LittleFS, nextMessageFile.c_str());
     lanyardPrefs.putInt("lastMessage", nextMessage);
     helloWorld();
   }
-}
-
-void updateIndex() {
-  indexOrig.replace("You haven't implemented the code for your other message to display correctly. Maybe fix it?", message2);
-  indexOrig.replace("If the text box above works but this didn't, I'm slightly concerned.", message2Old);
-  indexOrig.replace("It doesn't work. Try fixing it.", message1);
-  indexOrig.replace("This should be displaying the previous message. If it isn't, it needs to be fixed", message1Old);
-  indexOrig.replace("ULC", lanyardPrefs.getString("apssid"));
-  indexOrig.replace("appwd", lanyardPrefs.getString("appwd"));  
-  writeFile(LittleFS, "/index.html", indexOrig.c_str());
-  indexOrig = readFile(LittleFS, "/indexOrig.html");
 }
 
 void setup() {
@@ -228,21 +251,10 @@ void setup() {
   password = lanyardPrefs.getString("appwd", "12345678");
 
   indexOrig = readFile(LittleFS, "/indexOrig.html");
-
-  indexOrig.replace("It doesn't work. Try fixing it.", readFile(LittleFS, "/message1.txt"));
-  indexOrig.replace("This should be displaying the previous message. If it isn't, it needs to be fixed", readFile(LittleFS, "/message1Old.txt"));
-  indexOrig.replace("You haven't implemented the code for your other message to display correctly. Maybe fix it?", readFile(LittleFS, "/message2.txt"));
-  indexOrig.replace("If the text box above works but this didn't, I'm slightly concerned.", readFile(LittleFS, "/message2Old.txt"));
   indexOrig.replace("ULC", lanyardPrefs.getString("apssid"));
   indexOrig.replace("appwd", lanyardPrefs.getString("appwd"));
   writeFile(LittleFS, "/index.html", indexOrig.c_str());
   indexOrig = readFile(LittleFS, "/indexOrig.html");
-
-  message2 = readFile(LittleFS, "/message2.txt");
-  message2Old = message2;
-
-  message1 = readFile(LittleFS, "/message1.txt");
-  message1Old = message1;
 
   // Start Wi-Fi
   WiFi.softAP(ssid, password);
@@ -278,23 +290,93 @@ void setup() {
     request->send(LittleFS, "/moonStars.png", "image/png");
   });
 
-  server.on("/get", HTTP_GET, [](AsyncWebServerRequest* request) {
-    String inputParam;
-    if (request->hasParam(input1)) {
-      // GET input1 value on <ESP_IP>/get?input1=<message1>
-      message1 = request->getParam(input1)->value();
-      inputParam = input1;
-      Serial.println(message1);
-      request->redirect("/");
+  server.on("/messages", HTTP_GET, [](AsyncWebServerRequest* request) {
+    const int totalMessages = getTotalMessages();
+    String response = "{\"maxMessages\":" + String(getMaxMessages()) + ",\"messages\":[";
+    for (int messageIndex = 1; messageIndex <= totalMessages; messageIndex++) {
+      if (messageIndex > 1) {
+        response += ",";
+      }
+      String currentPath = messageFilePath(messageIndex);
+      String previousPath = messageFilePath(messageIndex, true);
+      response += "{\"index\":" + String(messageIndex);
+      response += ",\"text\":\"" + jsonEscape(readFile(LittleFS, currentPath.c_str())) + "\"";
+      response += ",\"previous\":\"" + jsonEscape(readFile(LittleFS, previousPath.c_str())) + "\"}";
+    }
+    response += "]}";
+    request->send(200, "application/json", response);
+  });
 
+  server.on("/message", HTTP_POST, [](AsyncWebServerRequest* request) {
+    uint32_t messageIndex = 0;
+    String messageText;
+    bool foundMessage = false;
+
+    for (size_t parameterIndex = 0; parameterIndex < request->params(); parameterIndex++) {
+      const AsyncWebParameter* parameter = request->getParam(parameterIndex);
+      String parameterName = parameter->name();
+      if (!parameterName.startsWith("input")) {
+        continue;
+      }
+
+      if (foundMessage || parameterName.length() == 5) {
+        request->send(400, "text/plain", "Submit exactly one inputN field.");
+        return;
+      }
+
+      uint32_t parsedIndex = 0;
+      for (size_t characterIndex = 5; characterIndex < parameterName.length(); characterIndex++) {
+        const char character = parameterName[characterIndex];
+        if (character < '0' || character > '9') {
+          request->send(400, "text/plain", "Message field name must be input followed by a number.");
+          return;
+        }
+        const uint32_t digit = character - '0';
+        if (parsedIndex > (0xFFFFFFFFUL - digit) / 10) {
+          request->send(400, "text/plain", "Message number is too large.");
+          return;
+        }
+        parsedIndex = parsedIndex * 10 + digit;
+      }
+
+      messageIndex = parsedIndex;
+      messageText = parameter->value();
+      foundMessage = true;
     }
-    if (request->hasParam(input2)) {
-      // GET input1 value on <ESP_IP>/get?input1=<message1>
-      message2 = request->getParam(input2)->value();
-      inputParam = input2;
-      Serial.println(message2);
-      request->redirect("/");
+
+    if (!foundMessage || messageIndex == 0 || messageIndex > getMaxMessages()) {
+      request->send(400, "text/plain", "Message number is invalid or exceeds available storage.");
+      return;
     }
+
+    const uint32_t existingMessages = getTotalMessages();
+    for (uint32_t index = existingMessages + 1; index <= messageIndex; index++) {
+      String path = messageFilePath(index);
+      if (!LittleFS.exists(path.c_str()) && !writeFile(LittleFS, path.c_str(), "")) {
+        request->send(500, "text/plain", "Could not create the message file; storage may be full.");
+        return;
+      }
+    }
+
+    String currentPath = messageFilePath(messageIndex);
+    String previousPath = messageFilePath(messageIndex, true);
+    String currentText = readFile(LittleFS, currentPath.c_str());
+    if (messageText != currentText) {
+      if (!writeFile(LittleFS, previousPath.c_str(), currentText.c_str()) ||
+          !writeFile(LittleFS, currentPath.c_str(), messageText.c_str())) {
+        request->send(500, "text/plain", "Could not save the message; storage may be full.");
+        return;
+      }
+
+      if (messageIndex == static_cast<uint32_t>(lanyardPrefs.getInt("lastMessage", 0) + 1)) {
+        displayUpdatePending.store(true);
+      }
+    }
+
+    request->redirect("/");
+  });
+
+  server.on("/get", HTTP_GET, [](AsyncWebServerRequest* request) {
     if (request->hasParam(PARAM_INPUT_C)) {
       changeMessage();
       request->redirect("/");
@@ -327,10 +409,15 @@ void setup() {
   // Start server
   server.begin();
 
-  if (lanyardPrefs.getInt("lastMessage") == 0) {
-    displaytext = readFile(LittleFS, "/message1.txt");
-  } else if (lanyardPrefs.getInt("lastMessage") == 1) {
-    displaytext = readFile(LittleFS, "/message2.txt");
+  const int totalMessages = getTotalMessages();
+  if (totalMessages > 0) {
+    int currentMessage = lanyardPrefs.getInt("lastMessage", 0) + 1;
+    if (currentMessage < 1 || currentMessage > totalMessages) {
+      currentMessage = 1;
+      lanyardPrefs.putInt("lastMessage", 0);
+    }
+    String currentPath = messageFilePath(currentMessage);
+    displaytext = readFile(LittleFS, currentPath.c_str());
   }
 
   //helloWorld();
@@ -347,25 +434,10 @@ void loop() {
   if (settingUp == 0) {
     delay(10);
 
-    if (message2 != message2Old) {
-      updateIndex();
-      writeFile(LittleFS, "/message2.txt", message2.c_str());
-      writeFile(LittleFS, "/message2Old.txt", message2Old.c_str());
-      if (settingUp == 0) {
-        displaytext = message2;
-        message2Old = message2;
-        lanyardPrefs.putInt("lastMessage", 1);
-      }
-      helloWorld();
-    } else if (message1 != message1Old) {
-      updateIndex();
-      writeFile(LittleFS, "/message1.txt", message1.c_str());
-      writeFile(LittleFS, "/message1Old.txt", message1Old.c_str());
-      if (settingUp == 0) {
-        displaytext = message1;
-        message1Old = message1;
-        lanyardPrefs.putInt("lastMessage", 0);
-      }
+    if (displayUpdatePending.exchange(false)) {
+      const int currentMessage = lanyardPrefs.getInt("lastMessage", 0) + 1;
+      String currentPath = messageFilePath(currentMessage);
+      displaytext = readFile(LittleFS, currentPath.c_str());
       helloWorld();
     }
 
