@@ -8,44 +8,10 @@
 <body>
 <div class="parent">
   <div class="child">
-    <div>
-      <p>Please enter text to display:</p>
-    </div>
-    <form action="/get">
-      <div>
-        <textarea name="input1" placeholder="Enter text to display..." class="square">It doesn't work. Try fixing it.</textarea>
-      </div>
-        <input type="submit" value="Send" id="submit">
-    </form>
-    <div id="storedMessages">
-      <p>Previous messages:</p>
-    </div>
-    <form action="/get">
-      <div>
-        <textarea name="input1" readonly="readonly" id="prevText" class="square">This should be displaying the previous message. If it isn't, it needs to be fixed</textarea>
-      </div>
-        <input type="submit" value="Send" id="submit">
-    </form>
-  </div>
-  <div class="child">
-    <div>
-      <p>Please enter text for the other message:</p>
-    </div>
-    <form action="/get">
-      <div>
-        <textarea name="input2" placeholder="Enter text to display..." class="square">You haven't implemented the code for your other message to display correctly. Maybe fix it?</textarea>
-      </div>
-        <input type="submit" value="Send" id="submit">
-    </form>
-    <div id="storedMessages">
-      <p>Previous messages:</p>
-    </div>
-    <form action="/get">
-      <div>
-        <textarea name="input2" readonly="readonly" id="prevText" class="square">If the text box above works but this didn't, I'm slightly concerned.</textarea>
-      </div>
-        <input type="submit" value="Send" id="submit">
-    </form>
+    <label for="messageCount">Number of messages:</label>
+    <input type="number" id="messageCount" min="0" step="1" value="2">
+    <div id="messages"></div>
+    <p id="messageStatus" role="status"></p>
   </div>
   <div class="child">
     <div>
@@ -91,4 +57,83 @@
     </div>
   </div>
 </div>
+<template id="messagePairTemplate">
+  <section class="messagePair">
+    <h2></h2>
+    <form action="/message" method="post">
+      <label class="messageLabel">Message</label>
+      <textarea class="square messageText" placeholder="Enter text to display..."></textarea>
+      <input type="submit" value="Send">
+    </form>
+    <form action="/message" method="post">
+      <label class="previousMessageLabel">Previous message</label>
+      <textarea class="square previousMessageText" readonly="readonly"></textarea>
+      <input type="submit" value="Restore">
+    </form>
+  </section>
+</template>
+<script>
+  const messageCount = document.getElementById("messageCount");
+  const messages = document.getElementById("messages");
+  const messagePairTemplate = document.getElementById("messagePairTemplate");
+  const messageValues = new Map();
+  const previousMessageValues = new Map();
+  const messageStatus = document.getElementById("messageStatus");
+
+  function renderMessages() {
+    const count = Number(messageCount.value);
+    const maxMessages = messageCount.max === "" ? count : Number(messageCount.max);
+    const messageTotal = Number.isFinite(count)
+      ? Math.min(maxMessages, Math.max(0, Math.floor(count)))
+      : 0;
+    messages.replaceChildren();
+
+    for (let index = 1; index <= messageTotal; index++) {
+      const messagePair = messagePairTemplate.content.firstElementChild.cloneNode(true);
+      const messageText = messagePair.querySelector(".messageText");
+      const messageLabel = messagePair.querySelector(".messageLabel");
+      const previousMessageText = messagePair.querySelector(".previousMessageText");
+
+      messagePair.querySelector("h2").textContent = `Message ${index}`;
+      messageText.name = `input${index}`;
+      messageText.id = `message${index}`;
+      messageText.value = messageValues.get(index) || "";
+      messageText.addEventListener("input", () => {
+        messageValues.set(index, messageText.value);
+      });
+      messageLabel.htmlFor = messageText.id;
+      previousMessageText.id = `previousMessage${index}`;
+      previousMessageText.name = `input${index}`;
+      previousMessageText.value = previousMessageValues.get(index) || "";
+      messagePair.querySelector(".previousMessageLabel").htmlFor = previousMessageText.id;
+
+      messages.appendChild(messagePair);
+    }
+  }
+
+  async function loadMessages() {
+    try {
+      const response = await fetch("/messages");
+      if (!response.ok) {
+        throw new Error(`Could not load messages (${response.status}).`);
+      }
+      const data = await response.json();
+
+      messageCount.max = data.maxMessages;
+      messageCount.value = data.messages.length;
+      for (const message of data.messages) {
+        messageValues.set(message.index, message.text);
+        previousMessageValues.set(message.index, message.previous);
+      }
+      messageStatus.textContent = "";
+      renderMessages();
+    } catch (error) {
+      messageStatus.textContent = error instanceof Error ? error.message : "Could not load messages.";
+    }
+  }
+
+  messageCount.addEventListener("input", renderMessages);
+  renderMessages();
+  loadMessages();
+</script>
 </body>

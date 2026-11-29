@@ -1,7 +1,7 @@
 body {
     background-color: black;
     color: white;
-    font-family: Brown, Verdana, sans-serif;
+    font-family: Brown, Futura, "Century Gothic", Verdana, sans-serif;
 }
 
 textarea.square {
@@ -24,18 +24,18 @@ textarea.square:focus {
     background-color: black;
     border: 2px solid white;
 }
-input#submit {
+input#submit, input[type="submit"] {
     color: white;
     border: 1px solid #999;
     background-color: black;
     border-radius: 5px;
 }
-input#submit:hover {
+input#submit:hover, input[type="submit"]:hover {
     color:white;
     border: 1px solid white;
     background-color: #222
 }
-input#submit:focus {
+input#submit:focus, input[type="submit"]:focus {
     color: white;
     border: 1px solid white;
     background-color: black;
@@ -53,7 +53,7 @@ input#submit:focus {
     border: 2px solid white;
 	background-color: black;
 }
-div#storedMessages {
+div.storedMessages {
     display: flex;
     flex-direction: column;
 }
